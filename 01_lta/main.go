@@ -12,6 +12,8 @@ import (
 	"github.com/tidwall/buntdb"
 )
 
+const delim = ":"
+
 type ltaVal struct {
 	Description      string
 	Latitude         float64
@@ -38,14 +40,15 @@ func main() {
 	defer db.Close()
 
 	//load(db)
-	//nearest(db, "[103.773471806293 1.34612636607464]", 100e-7) // 100e-7 is approx 100m radius
-	nearest(db, "[103.8515133 1.2797774]", 200e-7) // 100e-7 is approx 100m radius
+	nearest(db, "[103.773471806293 1.34612636607464]", 100e-7) // 100e-7 is approx 100m radius
+	//nearest(db, "[103.8515133 1.2797774]", 200e-7) // 100e-7 is approx 100m radius
 	//fmt.Printf("%s\n", dat("/home/siuyin/Documents/omap.json"))
 	//set(db, "mykey", "myval")
 	//set(db, "mykey/a", "val/a")
 	//k := dflt.EnvString("KEY", "mykey/a")
 	//fmt.Printf("%s: %v\n", k, get(db, k))
 	//list(db)
+	//fmt.Println(length(db))
 }
 
 func parseLTA(path string) *lta {
@@ -94,7 +97,6 @@ func get(db *buntdb.DB, k string) string {
 func list(db *buntdb.DB) {
 	if err := db.View(func(tx *buntdb.Tx) error {
 		return tx.Ascend("", func(k, v string) bool {
-			//fmt.Println(k, v)
 			fmt.Println(k)
 			return true
 		})
@@ -111,7 +113,7 @@ func nearest(db *buntdb.DB, p string, r float64) {
 				return false
 			}
 
-			k := strings.Split(key, ":")[0]
+			k := strings.Split(key, delim)[0]
 			buf := bytes.NewBufferString(get(db, k))
 			dec := gob.NewDecoder(buf)
 			var lv ltaVal
@@ -129,7 +131,7 @@ func nearest(db *buntdb.DB, p string, r float64) {
 
 func load(db *buntdb.DB) {
 	l := parseLTA("/home/siuyin/Documents/lta.json")
-	db.CreateSpatialIndex("racks", "*:pos", buntdb.IndexRect)
+	db.CreateSpatialIndex("racks", "*"+delim+"pos", buntdb.IndexRect)
 	for i, r := range l.Values {
 		var buf bytes.Buffer
 		fmt.Println(i, r)
@@ -137,8 +139,19 @@ func load(db *buntdb.DB) {
 		if err := enc.Encode(r); err != nil {
 			log.Fatal("encode: ", err)
 		}
-		set(db, r.Description, (&buf).String())
-		set(db, r.Description+":pos", fmt.Sprintf("[%v %v]", r.Longitude, r.Latitude))
+		k := fmt.Sprintf("%s(%v,%v)", r.Description, r.Latitude, r.Longitude)
+		set(db, k, (&buf).String())
+		set(db, k+delim+"pos", fmt.Sprintf("[%v %v]", r.Longitude, r.Latitude))
 	}
 	db.Shrink()
+}
+
+func length(db *buntdb.DB) int {
+	n := 0
+	db.View(func(tx *buntdb.Tx) error {
+		var err error
+		n, err = tx.Len()
+		return err
+	})
+	return n
 }
