@@ -6,13 +6,17 @@ import (
 	"encoding/json"
 	"fmt"
 	"log"
+	"math"
 	"os"
 	"strings"
 
 	"github.com/tidwall/buntdb"
 )
 
-const delim = ":"
+const (
+	delim = ":"
+	md    = 1 / 111319.5 // approx 9e-6 deg to 1 m
+)
 
 type ltaVal struct {
 	Description      string
@@ -40,15 +44,16 @@ func main() {
 	defer db.Close()
 
 	//load(db)
-	nearest(db, "[103.773471806293 1.34612636607464]", 100e-7) // 100e-7 is approx 100m radius
-	//nearest(db, "[103.8515133 1.2797774]", 200e-7) // 100e-7 is approx 100m radius
+	//nearest(db, "[103.773471806293 1.34612636607464]", 500*md) // 1m is approx. 9e-6 degree at the equator
+	//nearest(db, "[103.8515133 1.2797774]", 500*md) // central blvd
+	nearest(db, "[103.9534205 1.3431473]", 500*md) // simei mrt
 	//fmt.Printf("%s\n", dat("/home/siuyin/Documents/omap.json"))
 	//set(db, "mykey", "myval")
 	//set(db, "mykey/a", "val/a")
 	//k := dflt.EnvString("KEY", "mykey/a")
 	//fmt.Printf("%s: %v\n", k, get(db, k))
 	//list(db)
-	//fmt.Println(length(db))
+	fmt.Println(length(db))
 }
 
 func parseLTA(path string) *lta {
@@ -109,7 +114,7 @@ func nearest(db *buntdb.DB, p string, r float64) {
 	db.CreateSpatialIndex("racks", "*:pos", buntdb.IndexRect)
 	db.View(func(tx *buntdb.Tx) error {
 		tx.Nearby("racks", p, func(key, val string, dist float64) bool {
-			if dist > r {
+			if math.Sqrt(dist) > r {
 				return false
 			}
 
@@ -121,7 +126,7 @@ func nearest(db *buntdb.DB, p string, r float64) {
 				log.Fatal("dec: ", err)
 			}
 
-			fmt.Printf("%s: %.3v\n", lv, dist)
+			fmt.Printf("%s: %s: %.3vm\n", k, lv, math.Sqrt(dist)/md)
 			return true
 		})
 
@@ -130,7 +135,14 @@ func nearest(db *buntdb.DB, p string, r float64) {
 }
 
 func load(db *buntdb.DB) {
-	l := parseLTA("/home/siuyin/Documents/lta.json")
+	loadDoc(db, "/home/siuyin/Documents/ltaeast.json")
+	loadDoc(db, "/home/siuyin/Documents/ltawest.json")
+	loadDoc(db, "/home/siuyin/Documents/ltanorth.json")
+	loadDoc(db, "/home/siuyin/Documents/ltanortheast.json")
+	db.Shrink()
+}
+func loadDoc(db *buntdb.DB, path string) {
+	l := parseLTA(path)
 	db.CreateSpatialIndex("racks", "*"+delim+"pos", buntdb.IndexRect)
 	for i, r := range l.Values {
 		var buf bytes.Buffer
@@ -143,9 +155,7 @@ func load(db *buntdb.DB) {
 		set(db, k, (&buf).String())
 		set(db, k+delim+"pos", fmt.Sprintf("[%v %v]", r.Longitude, r.Latitude))
 	}
-	db.Shrink()
 }
-
 func length(db *buntdb.DB) int {
 	n := 0
 	db.View(func(tx *buntdb.Tx) error {
